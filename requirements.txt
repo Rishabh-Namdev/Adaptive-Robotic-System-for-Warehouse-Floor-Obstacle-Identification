@@ -1,0 +1,6 @@
+# Laptop / detection side
+ultralytics>=8.0
+opencv-python
+numpy
+Pillow
+roboflow          # only needed for Codes/laptop/train.py

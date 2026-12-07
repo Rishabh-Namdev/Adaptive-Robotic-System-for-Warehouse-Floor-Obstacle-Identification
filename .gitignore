@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Training / prediction outputs
+runs/
+*/runs/
+
+# Downloaded datasets (see DataSets/README.md)
+main2-*/
+new-*/
+DataSets/train/
+DataSets/valid/
+DataSets/test/
+
+# Secrets
+.env
