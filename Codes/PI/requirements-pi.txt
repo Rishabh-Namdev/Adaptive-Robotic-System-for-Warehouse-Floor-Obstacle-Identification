@@ -1,0 +1,5 @@
+# Raspberry Pi robot side (Raspberry Pi OS, legacy camera stack)
+picamera
+RPi.GPIO
+pyserial
+numpy

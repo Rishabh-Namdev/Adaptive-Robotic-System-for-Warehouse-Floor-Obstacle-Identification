@@ -1,83 +1,102 @@
-#Importing packages
-import cv2
-import RPi.GPIO as gpio
-import time
-import numpy as np
-from Utils.motion import *
-from Utils.sonar import *
-from Utils.imu import *
+""" Robot side (runs on the Raspberry Pi).
+
+Streams PiCamera frames to the detection server on the laptop and drives around
+obstacles based on its answer, using the ultrasonic sensor as a backup for walls.
+
+    server says '1' (object ahead) -> turn left 40 deg, drive 25 cm, turn right 40 deg
+    otherwise, sonar < 35 cm       -> turn left 90 deg
+    then                           -> drive forward 10 cm
+
+Usage (start Codes/laptop/detection_server.py on the laptop first):
+    python3 Stream_Obstacle_Avoidance.py <laptop-ip> [port]
+    python3 Stream_Obstacle_Avoidance.py 192.168.1.20 8000
+"""
+
+import argparse
 import io
 import socket
 import struct
 import time
-import picamera
-import sys
 
-if __name__ == "__main__":
+import picamera
+import RPi.GPIO as gpio
+
+from Utils.motion import init, gameover, forward, pivotleft, pivotright
+from Utils.sonar import avg_dist
+
+WALL_DISTANCE_CM = 35     # turn away when the sonar reads closer than this
+STEP_CM = 10              # forward step between frames
+AVOID_TURN_DEG = 40       # side-step angle around a detected object
+AVOID_STEP_CM = 25        # distance driven while side-stepping
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description='Obstacle-avoiding robot client')
+    parser.add_argument('host', help='IP address of the laptop running detection_server.py')
+    parser.add_argument('port', nargs='?', type=int, default=8000, help='server port (default: 8000)')
+    args = parser.parse_args()
+
     t1 = time.time()
-    startNode = [0,0,0]
-    #Initialize Serial Port and PWM Pins
     print('\n-------->Program Start<--------')
     print('\n-------->Initializing Serial and GPIO pins<--------')
     init()
-    # print('\n-------->Current Parameters<--------')
-    # startNode[2] = getYaw()
-    # print('\nCurrent Position: ',startNode)
-    # newPos = startNode
-    print('\n-------->Script Start<--------')
-    txtfilename = 'positiondata_'+str(time.time())+'.txt'
-    #f = open(txtfilename,'a')
-    
+
+    print(f'\n-------->Connecting to {args.host}:{args.port}<--------')
     client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    # client_socket.connect(('192.168.137.80', 8000)) #LAPTOP IP
-    client_socket.connect(('10.104.44.73', 8000)) #LAPTOP IP
-    #client_socket.connect((sys.argv[1], int(sys.argv[2])))
+    client_socket.connect((args.host, args.port))
     print('\n-------->Connected to the server<--------')
     connection = client_socket.makefile('wb')
-    try: 
+    try:
         with picamera.PiCamera() as camera:
-            camera.resolution = (640,480) #(1080, 810)
-            camera.vflip=True
-            camera.hflip=True
-            print("starting Camera...........")
-            time.sleep(2)
-            stream = io.BytesIO()        
-            for foo in camera.capture_continuous(stream, 'jpeg'):
+            camera.resolution = (640, 480)
+            camera.vflip = True
+            camera.hflip = True
+            print('Starting camera...')
+            time.sleep(2)  # let the sensor settle
+            stream = io.BytesIO()
+            for _ in camera.capture_continuous(stream, 'jpeg'):
+                # send one frame: 4-byte length + JPEG bytes
                 connection.write(struct.pack('<L', stream.tell()))
                 connection.flush()
                 stream.seek(0)
                 connection.write(stream.read())
+                connection.flush()
                 stream.seek(0)
                 stream.truncate()
 
-                response = client_socket.recv(1024).decode()
+                response = client_socket.recv(1024).decode().strip()
+                if not response:
+                    print('Server closed the connection')
+                    break
                 print('Received Response:', response)
                 dist = avg_dist()
-                print('\nDistance:',dist)
-                if int(response) == 1:
+                print('\nDistance:', dist)
+                if response.startswith('1'):
                     print('Object Found')
-                    pivotleft(40)
-                    forward(25)
-                    pivotright(40)
+                    pivotleft(AVOID_TURN_DEG)
+                    forward(AVOID_STEP_CM)
+                    pivotright(AVOID_TURN_DEG)
                 else:
-                    if dist<35:
+                    if dist < WALL_DISTANCE_CM:
                         pivotleft(90)
-                    forward(10)
-            
+                    forward(STEP_CM)
+
     except KeyboardInterrupt:
         print('\n-------->Interrupt detected<--------')
     finally:
-        t2 = time.time()
-        print('\nRuntime: ',t2-t1,' seconds')
+        print('\nRuntime: ', time.time() - t1, ' seconds')
         print('\n-------->Cleaning up pins<--------')
         gameover()
         gpio.cleanup()
-        cv2.destroyAllWindows()
-        #f.close()
-        print('\n-------->Cleaning up successful<--------')
+        try:
+            connection.write(struct.pack('<L', 0))  # tell the server we are done
+            connection.flush()
+        except OSError:
+            pass
         connection.close()
         client_socket.close()
         print('\n-------->Program End<--------')
-    
 
 
+if __name__ == '__main__':
+    main()

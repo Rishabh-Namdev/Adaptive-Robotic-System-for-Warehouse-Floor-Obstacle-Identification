@@ -1,9 +1,13 @@
+"""Read the yaw angle (degrees) streamed by the IMU Arduino over serial.
+
+Note: Utils/motion.py opens the same serial port, so use one or the other in a script.
+"""
 import serial
-import time
-#Identify serial connection
-ser = serial.Serial('/dev/ttyUSB0',9600)
+
+ser = serial.Serial('/dev/ttyUSB0', 9600)
+
+
 def getYaw():
-    #ser = serial.Serial('/dev/ttyUSB0',9600)
     count = 0
     while True:
         if(ser.in_waiting > 0):
@@ -19,4 +23,3 @@ def getYaw():
                 line = float(line)
                 #print(count, line,"\n")
                 return line
-            

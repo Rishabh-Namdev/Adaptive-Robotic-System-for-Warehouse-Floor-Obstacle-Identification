@@ -1,9 +1,18 @@
-#Importing packages
-import cv2
+"""Drive motors, wheel encoders and gripper servo of the Raspberry Pi robot.
+
+Pins use BOARD numbering:
+    motor driver IN1-IN4 -> 31, 33, 35, 37
+    gripper servo (PWM)  -> 36
+    wheel encoders       -> 7 (front-left), 12 (back-right)
+The IMU yaw angle (degrees) is read as text lines from an Arduino on SERIAL_PORT.
+"""
 import RPi.GPIO as gpio
 import time
 import numpy as np
 import serial
+
+SERIAL_PORT = '/dev/ttyUSB0'
+BAUD_RATE = 9600
 
 IN1 = 31
 IN2 = 33
@@ -15,7 +24,7 @@ pwm1 = 0
 pwm2 = 0
 pwm3 = 0
 pwm4 = 0
-ser = serial.Serial('/dev/ttyUSB0',9600)
+ser = serial.Serial(SERIAL_PORT, BAUD_RATE)
 
 def init():
     gpio.setmode(gpio.BOARD)
@@ -32,7 +41,7 @@ def init():
     pwm = gpio.PWM(36,50)
     pwm1 = gpio.PWM(IN1,50);pwm2 = gpio.PWM(IN2,50);pwm3 = gpio.PWM(IN3,50);pwm4 = gpio.PWM(IN4,50)
     pwm.start(3.5)
-    
+
 def gameover():
     pwm1.stop();pwm2.stop();pwm3.stop();pwm4.stop()
 
@@ -89,19 +98,19 @@ def gripper_open():
     pwm.ChangeDutyCycle(7)
     print('Gripper Open')
     time.sleep(0.1)
-    
+
 def key_input(event,dist):
     key_press = event
-    dist = float(dist)    
+    dist = float(dist)
     if key_press == 'w':
         print('Forward')
-        forward(dist)      
+        forward(dist)
     elif key_press == 's':
         print('Reverse')
-        reverse(dist)        
+        reverse(dist)
     elif key_press == 'a':
         print('Left')
-        pivotleft(dist)   
+        pivotleft(dist)
     elif key_press== 'd':
         print('Right')
         pivotright(dist)
@@ -122,6 +131,7 @@ def forward(distance):
     pwm1.start(val_l);pwm2.start(0);pwm3.start(0);pwm4.start(val_r)
     time.sleep(0.1)
     lastTime = time.time()
+    slowed = False
     while True:
         if int(gpio.input(12)) != int(buttonBR):
             buttonBR = int(gpio.input(12))
@@ -142,7 +152,8 @@ def forward(distance):
                 #print('\nNew Speeds: ',val_l,val_r)
             #print('Left: ',counterFL,'Right: ',counterBR)
             lastTime = time.time()
-        if (counterBR+counterFL)/2 == 0.9*ticks:
+        if not slowed and (counterBR+counterFL)/2 >= 0.9*ticks:
+            slowed = True  # slow down once for the last 10% of the distance
             val_l = max(min(90,0.7*val_l),40)
             val_r = max(min(80,0.7*val_r),36)
             pwm1.ChangeDutyCycle(val_l)
@@ -162,6 +173,7 @@ def reverse(distance):
     pwm1.start(0);pwm2.start(val_l);pwm3.start(val_r);pwm4.start(0)
     time.sleep(0.1)
     lastTime = time.time()
+    slowed = False
     while True:
         if int(gpio.input(12)) != int(buttonBR):
             buttonBR = int(gpio.input(12))
@@ -182,7 +194,8 @@ def reverse(distance):
                 #print('\nNew Speeds: ',val_l,val_r)
             #print('Left: ',counterFL,'Right: ',counterBR)
             lastTime = time.time()
-        if (counterBR+counterFL)/2 == 0.9*ticks:
+        if not slowed and (counterBR+counterFL)/2 >= 0.9*ticks:
+            slowed = True  # slow down once for the last 10% of the distance
             val_l = max(min(90,0.7*val_l),40)
             val_r = max(min(80,0.7*val_r),40)
             pwm2.ChangeDutyCycle(val_l)
